@@ -52,16 +52,10 @@ jobs:
 
   # THROWAWAY, tmp-ci-run only.
   tmp-lock-probe:
-    name: TMP probe, actions of release.yml and docker.yml at their locked commits, none runs
+    name: TMP probe, actions of docker.yml and release-please.yml at their locked commits, none runs
     runs-on: ubuntu-22.04
     steps:
     - run: echo "job setup downloaded every action below at the commit actions.lock records"
-    - if: false
-      uses: ncipollo/release-action@v1.21.0
-    - if: false
-      uses: patrick-zippenfenig/apt-repo-action@master
-    - if: false
-      uses: SamKirkland/FTP-Deploy-Action@v4.4.0
     - if: false
       uses: aws-actions/configure-aws-credentials@v6.3.0
     - if: false
@@ -80,3 +74,5 @@ jobs:
       uses: actions/download-artifact@v8.0.2
     - if: false
       uses: googleapis/release-please-action@v5.0.0
+    - if: false
+      uses: amannn/action-semantic-pull-request@v6.1.4

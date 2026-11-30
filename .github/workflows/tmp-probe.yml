@@ -332,7 +332,7 @@ jobs:
         id: get-swift-version
         run: echo "version=$(swift -version | head -n 1 | sed s/,// )" >> $GITHUB_OUTPUT
         shell: bash
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Copy Swift Backtrace
@@ -343,7 +343,7 @@ jobs:
       #    args: -o libswiftlang_5.8-1.0.0-ubuntu-jammy_amd64.deb https://archive.swiftlang.xyz/repos/ubuntu/pool/main/libs/libswiftlang/libswiftlang_5.8-1.0.0-ubuntu-jammy_amd64.deb # https://apt.open-meteo.com/pool/main/s/swiftlang-slim/swiftlang-slim_5.7.1-01-ubuntu-jammy_amd64.deb
       - name: Cache resolved dependencies
         id: cache-resolved-dependencies
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@v6
         with:
           path: |
             .build
@@ -398,3 +398,14 @@ jobs:
           echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
           echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
 
+  probe-release-pins:
+    name: TMP probe, the three actions release.yml pins by commit, none runs
+    runs-on: ubuntu-22.04
+    steps:
+      - run: echo "job setup downloaded the three actions below at the commits release.yml names"
+      - if: false
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
+      - if: false
+        uses: patrick-zippenfenig/apt-repo-action@e85e1d4747cec9707a8b2affdc96afb4173ff2dd # master
+      - if: false
+        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
