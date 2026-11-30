@@ -1,0 +1,400 @@
+# THROWAWAY, tmp-ci-run only. Never part of a pull request.
+name: TMP probe, packaging steps, nothing is uploaded
+
+on:
+  push:
+    branches: [tmp-ci-run]
+
+permissions:
+  contents: read
+
+jobs:
+  probe-ubuntu:
+    name: TMP probe build_ubuntu.yml
+    runs-on: ubuntu-22.04
+    container: ghcr.io/open-meteo/docker-container-build:0.0.10@sha256:7455e7fcf7013373bce410b3683112977cd1be5260c9927ef5278a5337c05598
+    env:
+      swift_package_resolve: swift package resolve
+      swift_build: MARCH_SKYLAKE=TRUE swift build -c release -Xswiftc -g -Xswiftc -static-stdlib
+      swift_test: swift test
+      cache_version: 2
+    steps:
+      - name: Get Swift Version
+        id: get-swift-version
+        run: echo "version=$(swift -version | head -n 1 | sed s/,// )" >> $GITHUB_OUTPUT
+        shell: bash
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Copy Swift Backtrace
+        run: cp /usr/libexec/swift/linux/swift-backtrace-static ./swift-backtrace
+      - name: Cache resolved dependencies
+        id: cache-resolved-dependencies
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .build
+            Package.resolved
+          key: ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-
+      - name: Resolve dependencies
+        if: steps.cache-resolved-dependencies.outputs.cache-hit != 'true'
+        run: ${{ env.swift_package_resolve }}
+      - name: Build
+        run: |
+          ${{ env.swift_build }}
+          mkdir Resources
+          cp .build/release/openmeteo-api openmeteo-api
+          cp -r .build/release/*.resources Resources/
+      - name: TMP reference, the action as upstream main calls it
+        uses: gravitl/github-action-fpm@master
+        with:
+          fpm_args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 0.0.0 -d "tzdata >= 2026e" -d libnetcdf19 -d libeccodes0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP set the reference package aside
+        run: mkdir probe_ref && mv *.deb probe_ref/ && ls -l probe_ref
+      - name: Package (the step as this branch writes it in build_ubuntu.yml)
+        uses: docker://docker.io/gravitl/github-action-fpm@sha256:b014037fd7e75023872d5ab7bc5e86bb93ffb99e5c65918fbcc8caa243464473
+        with:
+          args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 0.0.0 -d "tzdata >= 2026e" -d libnetcdf19 -d libeccodes0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP compare the two packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l *.deb probe_ref/*.deb
+          new=$(ls *.deb); ref=$(ls probe_ref/*.deb)
+          test "$(basename "$new")" = "$(basename "$ref")"
+          for f in "$ref" "$new"; do echo "== $f"; dpkg-deb -I "$f"; dpkg-deb -c "$f" | wc -l; stat -c %s "$f"; done
+          mkdir -p x_ref x_new
+          dpkg-deb -e "$ref" x_ref; dpkg-deb -e "$new" x_new
+          echo "== control files"; ls -l x_ref x_new
+          for c in control md5sums conffiles preinst postinst prerm postrm; do
+            if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
+              diff -u x_ref/$c x_new/$c
+              echo "SAME $c"
+            fi
+          done
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          diff -u list_ref.txt list_new.txt
+          echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
+          echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+
+  probe-noble:
+    name: TMP probe build_ubuntu_noble.yml
+    runs-on: ubuntu-24.04
+    container: ghcr.io/open-meteo/docker-container-build-noble:0.0.5@sha256:19faa5de914e2d67cb4ca9aba9a655a0751749862b34c880a13ad836a4faa9be
+    env:
+      swift_package_resolve: swift package resolve
+      swift_build: MARCH_SKYLAKE=TRUE swift build -c release -Xswiftc -g -Xswiftc -static-stdlib
+      swift_test: swift test
+      cache_version: 2
+    steps:
+      - name: Get Swift Version
+        id: get-swift-version
+        run: echo "version=$(swift -version | head -n 1 | sed s/,// )" >> $GITHUB_OUTPUT
+        shell: bash
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Copy Swift Backtrace
+        run: cp /usr/libexec/swift/linux/swift-backtrace-static ./swift-backtrace
+      - name: Cache resolved dependencies
+        id: cache-resolved-dependencies
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .build
+            Package.resolved
+          key: ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-
+      - name: Resolve dependencies
+        if: steps.cache-resolved-dependencies.outputs.cache-hit != 'true'
+        run: ${{ env.swift_package_resolve }}
+      - name: Build
+        run: |
+          ${{ env.swift_build }}
+          mkdir Resources
+          cp .build/release/openmeteo-api openmeteo-api
+          cp -r .build/release/*.resources Resources/
+      - name: TMP reference, the action as upstream main calls it
+        uses: gravitl/github-action-fpm@master
+        with:
+          fpm_args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 0.0.0 -d "tzdata >= 2026e" -d "tzdata-icu >= 2026e" -d libnetcdf19t64 -d libeccodes0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP set the reference package aside
+        run: mkdir probe_ref && mv *.deb probe_ref/ && ls -l probe_ref
+      - name: Package (the step as this branch writes it in build_ubuntu_noble.yml)
+        uses: docker://docker.io/gravitl/github-action-fpm@sha256:b014037fd7e75023872d5ab7bc5e86bb93ffb99e5c65918fbcc8caa243464473
+        with:
+          args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 0.0.0 -d "tzdata >= 2026e" -d "tzdata-icu >= 2026e" -d libnetcdf19t64 -d libeccodes0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP compare the two packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l *.deb probe_ref/*.deb
+          new=$(ls *.deb); ref=$(ls probe_ref/*.deb)
+          test "$(basename "$new")" = "$(basename "$ref")"
+          for f in "$ref" "$new"; do echo "== $f"; dpkg-deb -I "$f"; dpkg-deb -c "$f" | wc -l; stat -c %s "$f"; done
+          mkdir -p x_ref x_new
+          dpkg-deb -e "$ref" x_ref; dpkg-deb -e "$new" x_new
+          echo "== control files"; ls -l x_ref x_new
+          for c in control md5sums conffiles preinst postinst prerm postrm; do
+            if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
+              diff -u x_ref/$c x_new/$c
+              echo "SAME $c"
+            fi
+          done
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          diff -u list_ref.txt list_new.txt
+          echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
+          echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+
+  probe-parquet:
+    name: TMP probe build_parquet.yml
+    runs-on: ubuntu-22.04
+    container: ghcr.io/open-meteo/docker-container-build:0.0.10@sha256:7455e7fcf7013373bce410b3683112977cd1be5260c9927ef5278a5337c05598
+    env:
+      swift_package_resolve: ENABLE_PARQUET=TRUE swift package resolve
+      swift_build: ENABLE_PARQUET=TRUE MARCH_SKYLAKE=TRUE swift build -c release -Xswiftc -g -Xswiftc -static-stdlib
+      swift_test: swift test
+      cache_version: 2
+      
+    steps:
+      - name: Get Swift Version
+        id: get-swift-version
+        run: echo "version=$(swift -version | head -n 1 | sed s/,// )" >> $GITHUB_OUTPUT
+        shell: bash
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Copy Swift Backtrace
+        run: cp /usr/libexec/swift/linux/swift-backtrace-static ./swift-backtrace
+      - name: Cache resolved dependencies
+        id: cache-resolved-dependencies
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .build
+            Package.resolved
+          key: ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-
+      - name: Resolve dependencies
+        if: steps.cache-resolved-dependencies.outputs.cache-hit != 'true'
+        run: ${{ env.swift_package_resolve }}
+      - name: Build
+        run: |
+          ${{ env.swift_build }}
+          mkdir Resources
+          cp .build/release/openmeteo-api openmeteo-api
+          cp -r .build/release/*.resources Resources/
+      - name: TMP reference, the action as upstream main calls it
+        uses: gravitl/github-action-fpm@master
+        with:
+          fpm_args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          # -d gir1.2-parquet-1.0... ideally would get the correct library version....
+          # -d libarrow-glib-dev -d libparquet-glib-dev
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 0.0.0 -d "tzdata >= 2026e" -d libnetcdf19 -d libeccodes0 -d gir1.2-parquet-1.0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP set the reference package aside
+        run: mkdir probe_ref && mv *.deb probe_ref/ && ls -l probe_ref
+      - name: Package (the step as this branch writes it in build_parquet.yml)
+        uses: docker://docker.io/gravitl/github-action-fpm@sha256:b014037fd7e75023872d5ab7bc5e86bb93ffb99e5c65918fbcc8caa243464473
+        with:
+          args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          # -d gir1.2-parquet-1.0... ideally would get the correct library version....
+          # -d libarrow-glib-dev -d libparquet-glib-dev
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 0.0.0 -d "tzdata >= 2026e" -d libnetcdf19 -d libeccodes0 -d gir1.2-parquet-1.0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP compare the two packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l *.deb probe_ref/*.deb
+          new=$(ls *.deb); ref=$(ls probe_ref/*.deb)
+          test "$(basename "$new")" = "$(basename "$ref")"
+          for f in "$ref" "$new"; do echo "== $f"; dpkg-deb -I "$f"; dpkg-deb -c "$f" | wc -l; stat -c %s "$f"; done
+          mkdir -p x_ref x_new
+          dpkg-deb -e "$ref" x_ref; dpkg-deb -e "$new" x_new
+          echo "== control files"; ls -l x_ref x_new
+          for c in control md5sums conffiles preinst postinst prerm postrm; do
+            if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
+              diff -u x_ref/$c x_new/$c
+              echo "SAME $c"
+            fi
+          done
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          diff -u list_ref.txt list_new.txt
+          echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
+          echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+
+  probe-debug:
+    name: TMP probe debug_ubuntu.yml
+    runs-on: ubuntu-22.04
+    container: ghcr.io/open-meteo/docker-container-build:0.0.10@sha256:7455e7fcf7013373bce410b3683112977cd1be5260c9927ef5278a5337c05598
+    env:
+      swift_package_resolve: swift package resolve
+      swift_build: MARCH_SKYLAKE=TRUE swift build -c debug -Xswiftc -g -Xswiftc -static-stdlib
+      swift_test: swift test
+      cache_version: 2
+    steps:
+      - name: Get Swift Version
+        id: get-swift-version
+        run: echo "version=$(swift -version | head -n 1 | sed s/,// )" >> $GITHUB_OUTPUT
+        shell: bash
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Copy Swift Backtrace
+        run: cp /usr/libexec/swift/linux/swift-backtrace-static ./swift-backtrace
+      - name: Cache resolved dependencies
+        id: cache-resolved-dependencies
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .build
+            Package.resolved
+          key: ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-
+      - name: Resolve dependencies
+        if: steps.cache-resolved-dependencies.outputs.cache-hit != 'true'
+        run: ${{ env.swift_package_resolve }}
+      - name: Build
+        run: |
+          ${{ env.swift_build }}
+          mkdir Resources
+          cp .build/debug/openmeteo-api openmeteo-api
+          cp -r .build/debug/*.resources Resources/
+      - name: TMP reference, the action as upstream main calls it
+        uses: gravitl/github-action-fpm@master
+        with:
+          fpm_args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 0.0.0 -d "tzdata >= 2026e" -d libnetcdf19 -d libeccodes0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP set the reference package aside
+        run: mkdir probe_ref && mv *.deb probe_ref/ && ls -l probe_ref
+      - name: Package (the step as this branch writes it in debug_ubuntu.yml)
+        uses: docker://docker.io/gravitl/github-action-fpm@sha256:b014037fd7e75023872d5ab7bc5e86bb93ffb99e5c65918fbcc8caa243464473
+        with:
+          args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 0.0.0 -d "tzdata >= 2026e" -d libnetcdf19 -d libeccodes0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP compare the two packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l *.deb probe_ref/*.deb
+          new=$(ls *.deb); ref=$(ls probe_ref/*.deb)
+          test "$(basename "$new")" = "$(basename "$ref")"
+          for f in "$ref" "$new"; do echo "== $f"; dpkg-deb -I "$f"; dpkg-deb -c "$f" | wc -l; stat -c %s "$f"; done
+          mkdir -p x_ref x_new
+          dpkg-deb -e "$ref" x_ref; dpkg-deb -e "$new" x_new
+          echo "== control files"; ls -l x_ref x_new
+          for c in control md5sums conffiles preinst postinst prerm postrm; do
+            if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
+              diff -u x_ref/$c x_new/$c
+              echo "SAME $c"
+            fi
+          done
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          diff -u list_ref.txt list_new.txt
+          echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
+          echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+
+  probe-release:
+    name: TMP probe release.yml
+    runs-on: ubuntu-22.04
+    container: ghcr.io/open-meteo/docker-container-build:0.0.10@sha256:7455e7fcf7013373bce410b3683112977cd1be5260c9927ef5278a5337c05598
+    env:
+      swift_package_resolve: swift package resolve
+      swift_build: MARCH_SKYLAKE=TRUE swift build -c release -Xswiftc -g -Xswiftc -static-stdlib
+      swift_test: swift test
+      cache_version: 2
+    steps:
+      - name: Get Swift Version
+        id: get-swift-version
+        run: echo "version=$(swift -version | head -n 1 | sed s/,// )" >> $GITHUB_OUTPUT
+        shell: bash
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Copy Swift Backtrace
+        run: cp /usr/libexec/swift/linux/swift-backtrace-static ./swift-backtrace
+      #- name: Get runtime library
+      #  uses: wei/curl@v1
+      #  with:
+      #    args: -o libswiftlang_5.8-1.0.0-ubuntu-jammy_amd64.deb https://archive.swiftlang.xyz/repos/ubuntu/pool/main/libs/libswiftlang/libswiftlang_5.8-1.0.0-ubuntu-jammy_amd64.deb # https://apt.open-meteo.com/pool/main/s/swiftlang-slim/swiftlang-slim_5.7.1-01-ubuntu-jammy_amd64.deb
+      - name: Cache resolved dependencies
+        id: cache-resolved-dependencies
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .build
+            Package.resolved
+          key: ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ steps.get-swift-version.outputs.version }}-${{ env.cache_version }}-spm-deps-
+      - name: Resolve dependencies
+        if: steps.cache-resolved-dependencies.outputs.cache-hit != 'true'
+        run: ${{ env.swift_package_resolve }}
+      - name: Build
+        run: |
+          ${{ env.swift_build }}
+          mkdir Resources
+          cp .build/release/openmeteo-api openmeteo-api
+          cp -r .build/release/*.resources Resources/
+      - name: TMP reference, the action as upstream main calls it
+        uses: gravitl/github-action-fpm@master
+        with:
+          fpm_args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 1.8.0 -d "tzdata >= 2026e" -d libnetcdf19 -d libeccodes0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP set the reference package aside
+        run: mkdir probe_ref && mv *.deb probe_ref/ && ls -l probe_ref
+      - name: Package (the step as this branch writes it in release.yml)
+        uses: docker://docker.io/gravitl/github-action-fpm@sha256:b014037fd7e75023872d5ab7bc5e86bb93ffb99e5c65918fbcc8caa243464473
+        with:
+          args: './build'
+          # -d swiftlang-slim -d libeccodes0
+          fpm_opts: '-s dir -t deb -n openmeteo-api -v 1.8.0 -d "tzdata >= 2026e" -d libnetcdf19 -d libeccodes0 --deb-systemd-enable --deb-systemd-auto-start --deb-systemd build/openmeteo.slice --deb-systemd build/openmeteo-sync.service --deb-systemd build/openmeteo-api.service  --deb-systemd build/openmeteo-api2.service  --deb-systemd build/openmeteo-api3.service --deb-default build/openmeteo-api.env --before-install build/openmeteo-before-install.sh --before-upgrade build/openmeteo-before-install.sh build/openmeteo-notify.sh=/usr/local/bin/ openmeteo-api=/usr/local/bin/ swift-backtrace=/usr/local/bin/ Public=/var/lib/openmeteo-api Resources=/var/lib/openmeteo-api'
+      - name: TMP compare the two packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l *.deb probe_ref/*.deb
+          new=$(ls *.deb); ref=$(ls probe_ref/*.deb)
+          test "$(basename "$new")" = "$(basename "$ref")"
+          for f in "$ref" "$new"; do echo "== $f"; dpkg-deb -I "$f"; dpkg-deb -c "$f" | wc -l; stat -c %s "$f"; done
+          mkdir -p x_ref x_new
+          dpkg-deb -e "$ref" x_ref; dpkg-deb -e "$new" x_new
+          echo "== control files"; ls -l x_ref x_new
+          for c in control md5sums conffiles preinst postinst prerm postrm; do
+            if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
+              diff -u x_ref/$c x_new/$c
+              echo "SAME $c"
+            fi
+          done
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          diff -u list_ref.txt list_new.txt
+          echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
+          echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+
