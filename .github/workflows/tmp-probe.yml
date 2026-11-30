@@ -75,6 +75,10 @@ jobs:
           # of that step, so it differs between any two runs. Shown, then left out of the diff.
           grep -H '^Maintainer:' x_ref/control x_new/control
           sed -i -E 's/^Maintainer: .*/Maintainer: (left out, see above)/' x_ref/control x_new/control
+          # fpm also generates usr/share/doc/<name>/changelog.gz at each run, with the date and
+          # the same per-container maintainer. Both are printed, then left out of the diffs.
+          for f in "$ref" "$new"; do echo "== generated changelog of $f"; dpkg-deb --fsys-tarfile "$f" | tar -xO ./usr/share/doc/openmeteo-api/changelog.gz | zcat; done
+          sed -i -E 's#^[0-9a-f]{32}  (usr/share/doc/openmeteo-api/changelog.gz)$#(generated per run)  \1#' x_ref/md5sums x_new/md5sums
           echo "== control files"; ls -l x_ref x_new
           for c in control md5sums conffiles preinst postinst prerm postrm; do
             if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
@@ -82,12 +86,12 @@ jobs:
               echo "SAME $c"
             fi
           done
-          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
-          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_new.txt
           diff -u list_ref.txt list_new.txt
           echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
           echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
-          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; cat x_new/md5sums
 
   probe-noble:
     name: TMP probe build_ubuntu_noble.yml
@@ -155,6 +159,10 @@ jobs:
           # of that step, so it differs between any two runs. Shown, then left out of the diff.
           grep -H '^Maintainer:' x_ref/control x_new/control
           sed -i -E 's/^Maintainer: .*/Maintainer: (left out, see above)/' x_ref/control x_new/control
+          # fpm also generates usr/share/doc/<name>/changelog.gz at each run, with the date and
+          # the same per-container maintainer. Both are printed, then left out of the diffs.
+          for f in "$ref" "$new"; do echo "== generated changelog of $f"; dpkg-deb --fsys-tarfile "$f" | tar -xO ./usr/share/doc/openmeteo-api/changelog.gz | zcat; done
+          sed -i -E 's#^[0-9a-f]{32}  (usr/share/doc/openmeteo-api/changelog.gz)$#(generated per run)  \1#' x_ref/md5sums x_new/md5sums
           echo "== control files"; ls -l x_ref x_new
           for c in control md5sums conffiles preinst postinst prerm postrm; do
             if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
@@ -162,12 +170,12 @@ jobs:
               echo "SAME $c"
             fi
           done
-          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
-          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_new.txt
           diff -u list_ref.txt list_new.txt
           echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
           echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
-          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; cat x_new/md5sums
 
   probe-parquet:
     name: TMP probe build_parquet.yml
@@ -240,6 +248,10 @@ jobs:
           # of that step, so it differs between any two runs. Shown, then left out of the diff.
           grep -H '^Maintainer:' x_ref/control x_new/control
           sed -i -E 's/^Maintainer: .*/Maintainer: (left out, see above)/' x_ref/control x_new/control
+          # fpm also generates usr/share/doc/<name>/changelog.gz at each run, with the date and
+          # the same per-container maintainer. Both are printed, then left out of the diffs.
+          for f in "$ref" "$new"; do echo "== generated changelog of $f"; dpkg-deb --fsys-tarfile "$f" | tar -xO ./usr/share/doc/openmeteo-api/changelog.gz | zcat; done
+          sed -i -E 's#^[0-9a-f]{32}  (usr/share/doc/openmeteo-api/changelog.gz)$#(generated per run)  \1#' x_ref/md5sums x_new/md5sums
           echo "== control files"; ls -l x_ref x_new
           for c in control md5sums conffiles preinst postinst prerm postrm; do
             if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
@@ -247,12 +259,12 @@ jobs:
               echo "SAME $c"
             fi
           done
-          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
-          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_new.txt
           diff -u list_ref.txt list_new.txt
           echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
           echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
-          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; cat x_new/md5sums
 
   probe-debug:
     name: TMP probe debug_ubuntu.yml
@@ -320,6 +332,10 @@ jobs:
           # of that step, so it differs between any two runs. Shown, then left out of the diff.
           grep -H '^Maintainer:' x_ref/control x_new/control
           sed -i -E 's/^Maintainer: .*/Maintainer: (left out, see above)/' x_ref/control x_new/control
+          # fpm also generates usr/share/doc/<name>/changelog.gz at each run, with the date and
+          # the same per-container maintainer. Both are printed, then left out of the diffs.
+          for f in "$ref" "$new"; do echo "== generated changelog of $f"; dpkg-deb --fsys-tarfile "$f" | tar -xO ./usr/share/doc/openmeteo-api/changelog.gz | zcat; done
+          sed -i -E 's#^[0-9a-f]{32}  (usr/share/doc/openmeteo-api/changelog.gz)$#(generated per run)  \1#' x_ref/md5sums x_new/md5sums
           echo "== control files"; ls -l x_ref x_new
           for c in control md5sums conffiles preinst postinst prerm postrm; do
             if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
@@ -327,12 +343,12 @@ jobs:
               echo "SAME $c"
             fi
           done
-          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
-          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_new.txt
           diff -u list_ref.txt list_new.txt
           echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
           echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
-          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; cat x_new/md5sums
 
   probe-release:
     name: TMP probe release.yml
@@ -404,6 +420,10 @@ jobs:
           # of that step, so it differs between any two runs. Shown, then left out of the diff.
           grep -H '^Maintainer:' x_ref/control x_new/control
           sed -i -E 's/^Maintainer: .*/Maintainer: (left out, see above)/' x_ref/control x_new/control
+          # fpm also generates usr/share/doc/<name>/changelog.gz at each run, with the date and
+          # the same per-container maintainer. Both are printed, then left out of the diffs.
+          for f in "$ref" "$new"; do echo "== generated changelog of $f"; dpkg-deb --fsys-tarfile "$f" | tar -xO ./usr/share/doc/openmeteo-api/changelog.gz | zcat; done
+          sed -i -E 's#^[0-9a-f]{32}  (usr/share/doc/openmeteo-api/changelog.gz)$#(generated per run)  \1#' x_ref/md5sums x_new/md5sums
           echo "== control files"; ls -l x_ref x_new
           for c in control md5sums conffiles preinst postinst prerm postrm; do
             if [ -e x_ref/$c ] || [ -e x_new/$c ]; then
@@ -411,12 +431,12 @@ jobs:
               echo "SAME $c"
             fi
           done
-          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sort > list_ref.txt
-          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sort > list_new.txt
+          dpkg-deb -c "$ref" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_ref.txt
+          dpkg-deb -c "$new" | awk '{print $1,$2,$3,$6}' | sed -E 's#^(\S+ \S+) [0-9]+ (\./usr/share/doc/openmeteo-api/changelog\.gz)$#\1 (generated) \2#' | sort > list_new.txt
           diff -u list_ref.txt list_new.txt
           echo "SAME file list (mode, owner, size, path): $(wc -l < list_new.txt) entries"
           echo "data tar sha256:"; dpkg-deb --fsys-tarfile "$ref" | sha256sum; dpkg-deb --fsys-tarfile "$new" | sha256sum
-          echo "md5sums entries: $(wc -l < x_new/md5sums)"; head -5 x_new/md5sums
+          echo "md5sums entries: $(wc -l < x_new/md5sums)"; cat x_new/md5sums
 
   probe-release-pins:
     name: TMP probe, the three actions release.yml pins by commit, none runs
